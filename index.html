@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>🤖 YOLOv5 + 휴머노이드 로봇 제어</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet" />
+</head>
+<body>
+
+<!-- ══════════════ 헤더 ══════════════ -->
+<header id="app-header">
+  <div class="header-left">
+    <div class="logo-icon"><i class="fas fa-robot"></i></div>
+    <div class="logo-text">
+      <span class="logo-main">YOLOv5</span>
+      <span class="logo-sub">휴머노이드 로봇 제어 시스템</span>
+    </div>
+  </div>
+  <div class="header-center">
+    <div class="scan-line-header"></div>
+    <span class="header-status" id="system-status-badge">
+      <span class="dot"></span> 시스템 오프라인
+    </span>
+  </div>
+  <div class="header-right">
+    <div class="header-info">
+      <span id="fps-counter" class="info-chip"><i class="fas fa-tachometer-alt"></i> -- FPS</span>
+      <span id="frame-counter" class="info-chip"><i class="fas fa-film"></i> 패킷 --</span>
+    </div>
+  </div>
+</header>
+
+<!-- ══════════════ 메인 레이아웃 ══════════════ -->
+<main id="app-main">
+
+  <!-- ▌왼쪽 패널: 시리얼 + 설정 -->
+  <aside id="left-panel">
+
+    <!-- 시리얼 연결 카드 -->
+    <section class="panel-card" id="serial-card">
+      <h2 class="card-title"><i class="fas fa-plug"></i> 시리얼 포트 연결</h2>
+      <div class="card-body">
+        <div class="form-group">
+          <label>통신 속도 (Baud Rate)</label>
+          <select id="baud-select">
+            <option value="9600">9600</option>
+            <option value="19200">19200</option>
+            <option value="38400">38400</option>
+            <option value="57600">57600</option>
+            <option value="115200" selected>115200</option>
+          </select>
+        </div>
+        <button id="btn-connect-serial" class="btn btn-primary btn-full">
+          <i class="fas fa-link"></i> 포트 연결
+        </button>
+        <div id="serial-status" class="status-row">
+          <span class="status-dot offline" id="serial-dot"></span>
+          <span id="serial-status-text">연결되지 않음</span>
+        </div>
+        <div id="packet-preview" class="packet-box hidden">
+          <div class="packet-label">마지막 전송 패킷 (HEX)</div>
+          <div id="packet-hex" class="packet-hex">-- -- -- -- -- -- -- -- -- -- -- -- -- -- --</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 객체→모션 매핑 카드 -->
+    <section class="panel-card" id="mapping-card">
+      <h2 class="card-title"><i class="fas fa-project-diagram"></i> 객체 → 모션 매핑</h2>
+      <div class="card-body">
+        <div id="mapping-list">
+          <!-- JS로 렌더링 -->
+        </div>
+        <button id="btn-add-mapping" class="btn btn-secondary btn-full mt-8">
+          <i class="fas fa-plus"></i> 매핑 추가
+        </button>
+      </div>
+    </section>
+
+    <!-- 파라미터 설정 카드 -->
+    <section class="panel-card" id="params-card">
+      <h2 class="card-title"><i class="fas fa-sliders-h"></i> 동작 파라미터 설정</h2>
+      <div class="card-body">
+        <div class="form-group">
+          <label>인식 신뢰도 임계값 <span id="conf-val" class="param-val">0.60</span></label>
+          <input type="range" id="conf-slider" min="10" max="95" value="60" class="slider" />
+        </div>
+        <div class="form-group">
+          <label>동작 유지 시간 (초) <span id="action-hold-val" class="param-val">7초</span></label>
+          <input type="range" id="action-hold-slider" min="1" max="30" value="7" class="slider" />
+        </div>
+        <div class="form-group">
+          <label>복귀 대기 시간 (초) <span id="return-hold-val" class="param-val">3초</span></label>
+          <input type="range" id="return-hold-slider" min="1" max="15" value="3" class="slider" />
+        </div>
+        <div class="form-group">
+          <label>복귀 모션 번호</label>
+          <input type="number" id="return-motion-input" value="1" min="0" max="255" class="input-num" />
+        </div>
+      </div>
+    </section>
+
+    <!-- 수동 모션 테스트 카드 -->
+    <section class="panel-card" id="manual-card">
+      <h2 class="card-title"><i class="fas fa-gamepad"></i> 수동 제어</h2>
+      <div class="card-body">
+        <div class="form-group">
+          <label>모션 번호 입력 (0~255)</label>
+          <div class="input-row">
+            <input type="number" id="manual-motion-input" value="19" min="0" max="255" class="input-num" />
+            <button id="btn-send-motion" class="btn btn-accent">
+              <i class="fas fa-paper-plane"></i> 전송
+            </button>
+          </div>
+        </div>
+        <div class="quick-btns">
+          <button class="btn btn-quick" data-motion="1"><span>1</span><small>홈</small></button>
+          <button class="btn btn-quick" data-motion="17"><span>17</span><small>자세</small></button>
+          <button class="btn btn-quick" data-motion="18"><span>18</span><small>손흔들기</small></button>
+          <button class="btn btn-quick" data-motion="19"><span>19</span><small>인사</small></button>
+          <button class="btn btn-quick" data-motion="20"><span>20</span><small>사용자</small></button>
+        </div>
+      </div>
+    </section>
+
+  </aside>
+
+  <!-- ▌가운데 패널: 카메라 + YOLO -->
+  <section id="center-panel">
+
+    <!-- 카메라 뷰 -->
+    <div id="camera-wrapper">
+      <video id="webcam-video" autoplay muted playsinline></video>
+      <canvas id="detection-canvas"></canvas>
+      <div id="camera-overlay">
+        <div class="corner tl"></div>
+        <div class="corner tr"></div>
+        <div class="corner bl"></div>
+        <div class="corner br"></div>
+        <div id="scan-beam"></div>
+        <div id="no-camera-msg">
+          <i class="fas fa-video-slash"></i>
+          <p>카메라가 꺼져 있습니다</p>
+          <small>아래 버튼으로 시작하세요</small>
+        </div>
+      </div>
+      <!-- HUD 오버레이 -->
+      <div id="hud-top-left">
+        <div class="hud-line" id="hud-top-label">최우선 객체: -</div>
+        <div class="hud-line" id="hud-seq-status">상태: 대기 중</div>
+      </div>
+      <div id="hud-bottom">
+        <div id="hud-mapping-bar">매핑 로딩 중...</div>
+      </div>
+    </div>
+
+    <!-- 카메라 컨트롤 바 -->
+    <div id="camera-controls">
+      <button id="btn-start-camera" class="btn btn-primary">
+        <i class="fas fa-camera"></i> 카메라 시작
+      </button>
+      <button id="btn-stop-camera" class="btn btn-danger hidden">
+        <i class="fas fa-stop"></i> 카메라 중지
+      </button>
+      <button id="btn-toggle-detection" class="btn btn-accent hidden" disabled>
+        <i class="fas fa-search"></i> 감지 시작
+      </button>
+      <button id="btn-toggle-auto" class="btn btn-warning hidden" disabled>
+        <i class="fas fa-robot"></i> 자동 모드: 꺼짐
+      </button>
+      <div class="model-select-wrap">
+        <label>AI 모델</label>
+        <select id="model-select">
+          <option value="lite_mobilenet_v2">COCO-SSD (경량)</option>
+          <option value="mobilenet_v2" selected>COCO-SSD (일반)</option>
+        </select>
+        <span id="model-status" class="chip-model">미로드</span>
+      </div>
+    </div>
+
+    <!-- 감지 결과 패널 -->
+    <div id="detection-results-panel">
+      <h3 class="panel-subtitle"><i class="fas fa-list-ul"></i> 실시간 감지 결과</h3>
+      <div id="detection-list">
+        <div class="no-detect">감지된 객체가 없습니다</div>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- ▌오른쪽 패널: 상태 + 로그 -->
+  <aside id="right-panel">
+
+    <!-- 시퀀서 상태 카드 -->
+    <section class="panel-card" id="sequencer-card">
+      <h2 class="card-title"><i class="fas fa-project-diagram"></i> 동작 시퀀서</h2>
+      <div class="card-body">
+        <div class="state-machine-visual">
+          <div class="sm-state" id="sm-idle">
+            <i class="fas fa-eye"></i> 대기
+          </div>
+          <div class="sm-arrow">▼</div>
+          <div class="sm-state" id="sm-action">
+            <i class="fas fa-running"></i> 동작 중
+          </div>
+          <div class="sm-arrow">▼</div>
+          <div class="sm-state" id="sm-return">
+            <i class="fas fa-home"></i> 복귀 중
+          </div>
+        </div>
+        <div id="seq-timer-bar-wrap">
+          <div class="seq-timer-label" id="seq-timer-label">대기 중...</div>
+          <div class="progress-bar-outer">
+            <div class="progress-bar-inner" id="seq-progress-bar" style="width:0%"></div>
+          </div>
+        </div>
+        <div class="seq-info-row">
+          <span class="info-label">현재 모션</span>
+          <span class="info-val" id="seq-current-motion">-</span>
+        </div>
+        <div class="seq-info-row">
+          <span class="info-label">트리거 횟수</span>
+          <span class="info-val" id="seq-trigger-count">0</span>
+        </div>
+        <div class="seq-info-row">
+          <span class="info-label">전송 패킷 수</span>
+          <span class="info-val" id="seq-packet-count">0</span>
+        </div>
+        <button id="btn-reset-seq" class="btn btn-danger btn-full mt-8">
+          <i class="fas fa-undo"></i> 강제 초기화
+        </button>
+      </div>
+    </section>
+
+    <!-- 감지 통계 카드 -->
+    <section class="panel-card" id="stats-card">
+      <h2 class="card-title"><i class="fas fa-chart-bar"></i> 감지 통계</h2>
+      <div class="card-body">
+        <div id="stats-list">
+          <div class="no-detect">통계 없음</div>
+        </div>
+        <button id="btn-clear-stats" class="btn btn-secondary btn-full mt-8">
+          <i class="fas fa-trash"></i> 통계 초기화
+        </button>
+      </div>
+    </section>
+
+    <!-- 시스템 로그 카드 -->
+    <section class="panel-card" id="log-card">
+      <h2 class="card-title">
+        <i class="fas fa-terminal"></i> 시스템 로그
+        <button id="btn-clear-log" class="btn btn-tiny ml-auto">지우기</button>
+      </h2>
+      <div class="card-body">
+        <div id="log-container">
+          <div class="log-entry log-info">[시스템] YOLOv5 로봇 제어 웹앱 시작</div>
+          <div class="log-entry log-info">[시스템] Web Serial API 지원 여부 확인 중...</div>
+        </div>
+      </div>
+    </section>
+
+  </aside>
+
+</main>
+
+<!-- ══════════════ 모달: 매핑 추가/편집 ══════════════ -->
+<div id="mapping-modal" class="modal-backdrop hidden">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h3 id="modal-title"><i class="fas fa-plus-circle"></i> 매핑 추가</h3>
+      <button class="btn-close-modal" id="btn-close-modal"><i class="fas fa-times"></i></button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label>감지 객체 (COCO 클래스)</label>
+        <select id="modal-label-select">
+          <!-- COCO 80 클래스 JS로 채움 -->
+        </select>
+      </div>
+      <div class="form-group">
+        <label>모션 번호 (0~255)</label>
+        <input type="number" id="modal-motion-num" value="19" min="0" max="255" class="input-num" style="width:100%" />
+      </div>
+      <div class="form-group">
+        <label>설명 (선택)</label>
+        <input type="text" id="modal-desc" placeholder="예: 인사 동작" class="input-text" />
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button id="btn-modal-cancel" class="btn btn-secondary">취소</button>
+      <button id="btn-modal-save" class="btn btn-primary">저장</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════ 토스트 알림 ══════════════ -->
+<div id="toast-container"></div>
+
+<!-- ══════════════ 스크립트 ══════════════ -->
+<!-- TensorFlow.js + COCO-SSD -->
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.11.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.2/dist/coco-ssd.min.js"></script>
+
+<script src="js/packet-builder.js"></script>
+<script src="js/robot-controller.js"></script>
+<script src="js/motion-sequencer.js"></script>
+<script src="js/detector.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/app.js"></script>
+
+</body>
+</html>
